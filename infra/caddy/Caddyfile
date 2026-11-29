@@ -26,10 +26,10 @@
 # 'unsafe-inline' would assert protection it does not provide. CSP belongs per
 # app, with nonces or the scripts moved into files.
 #
-# HSTS without includeSubDomains: these are sibling subdomains each terminated
-# here, tellsight.coreystevens.dev is served from a different instance, and
-# committing the parent domain from this box would reach a host this config does
-# not control.
+# HSTS without includeSubDomains, which matters more now that the apex is served
+# here: adding it to the coreystevens.dev block would commit every subdomain, and
+# tellsight.coreystevens.dev runs on a different instance this config does not
+# control.
 (secure) {
 	header {
 		Strict-Transport-Security "max-age=31536000"
@@ -69,6 +69,15 @@ rebalancer.coreystevens.dev {
 taxcite.coreystevens.dev {
 	import secure
 	reverse_proxy 127.0.0.1:8085
+}
+
+# The apex and www had no record at all, so trimming any demo URL back to the
+# domain got nothing. Deliberately not permanent, unlike the sslip.io blocks
+# below: a 301 is cached indefinitely, and the apex is the one name here likely
+# to become a real page.
+coreystevens.dev, www.coreystevens.dev {
+	import secure
+	redir https://github.com/coreystevensdev
 }
 
 52-22-210-61.sslip.io {
