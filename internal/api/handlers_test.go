@@ -155,6 +155,10 @@ func TestBadInputSaysWhichBoundAndWhy(t *testing.T) {
 			"Annual coupon rate has to be between 0 and 100 percent."},
 		{"too many coupons", `{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":99,"periods_remaining":20,"price":950}`,
 			"Coupons per year has to be between 1 and 12."},
+		{"zero face value", `{"face_value":0,"annual_coupon_rate":0.05,"coupons_per_year":2,"periods_remaining":20,"price":950}`,
+			"Face value has to be greater than 0."},
+		{"no periods left", `{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":2,"periods_remaining":0,"price":950}`,
+			"Periods remaining has to be at least 1."},
 		{"price is not a number", `{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":2,"periods_remaining":20,"price":"abc"}`,
 			"Every field needs to be a number."},
 	}
