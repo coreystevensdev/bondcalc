@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -133,5 +134,57 @@ func TestCalculateValidRequest200(t *testing.T) {
 	}
 	if w.Body.Len() == 0 {
 		t.Fatal("expected non-empty response body")
+	}
+}
+
+// The 400 body used to be go-playground's struct path, which names the Go type
+// and the tag: "Key: 'CalculateRequest.Price' Error:Field validation for
+// 'Price' failed on the 'required' tag". Two things were wrong with that. It is
+// the library talking to the developer, and 'required' was a lie: 0 is
+// float64's zero value, so a user who did type a number was told the field was
+// missing.
+func TestBadInputSaysWhichBoundAndWhy(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"zero price", `{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":2,"periods_remaining":20,"price":0}`,
+			"Price has to be greater than 0."},
+		{"rate above 100 percent", `{"face_value":1000,"annual_coupon_rate":5,"coupons_per_year":2,"periods_remaining":20,"price":950}`,
+			"Annual coupon rate has to be between 0 and 100 percent."},
+		{"too many coupons", `{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":99,"periods_remaining":20,"price":950}`,
+			"Coupons per year has to be between 1 and 12."},
+		{"price is not a number", `{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":2,"periods_remaining":20,"price":"abc"}`,
+			"Every field needs to be a number."},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := setupRouter()
+			tok := makeToken(t)
+
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodPost, "/api/v1/calculate", bytes.NewBufferString(tc.body))
+			req.Header.Set("Authorization", "Bearer "+tok)
+			req.Header.Set("Content-Type", "application/json")
+			r.ServeHTTP(w, req)
+
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+			}
+			var got struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if got.Error != tc.want {
+				t.Errorf("message\n got: %q\nwant: %q", got.Error, tc.want)
+			}
+			if strings.Contains(got.Error, "CalculateRequest") || strings.Contains(got.Error, "tag") {
+				t.Errorf("validator internals leaked to the caller: %q", got.Error)
+			}
+		})
 	}
 }

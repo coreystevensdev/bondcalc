@@ -309,6 +309,8 @@
 (function () {
   "use strict";
   var FIELDS = ["face_value", "annual_coupon_rate", "coupons_per_year", "periods_remaining", "price"];
+  var FIGURE_IDS = ["yield_to_maturity", "current_yield", "coupon_payment",
+    "macaulay_duration_years", "modified_duration_years"];
   var form = document.getElementById("calc");
   var btn = document.getElementById("go");
   var figures = document.getElementById("figures");
@@ -346,6 +348,13 @@
   function showError(msg) {
     errEl.hidden = false;
     errEl.textContent = msg;
+    // showResult clears the error, so clearing has to run both ways. Without
+    // this a rejected input leaves the previous answer on screen beside the
+    // error, which reads as a yield computed from the inputs now showing.
+    figures.classList.add("at-rest");
+    for (var i = 0; i < FIGURE_IDS.length; i++) {
+      el(FIGURE_IDS[i]).innerHTML = "&mdash;";
+    }
   }
 
   function showResult(d) {
