@@ -45,7 +45,25 @@ jobs:
         run: go vet ./...
 
       - name: Test
-        run: go test -v -race ./...
+        # -coverprofile on the existing run rather than a second one. Go needs no
+        # dependency for this, unlike every other repo here.
+        run: go test -v -race -coverprofile=/tmp/coverage.out ./...
+
+      # Floor, not a target. Measured 2026-12-01: 84.0% of statements overall,
+      # internal/api at 94.7% and internal/bond at 85.3%. The total is pulled down
+      # by cmd/server, which is 30 lines of wiring at 0%: it reads PORT, builds a
+      # gin router, calls api.Register and serves. Testing that would assert gin's
+      # behaviour, not ours, so it stays uncovered and counted rather than excluded
+      # to flatter the number.
+      - name: Statement coverage holds above the floor
+        run: |
+          FLOOR=83
+          [ -s /tmp/coverage.out ] || { echo "no coverage profile; did -coverprofile run?"; exit 1; }
+          pct=$(go tool cover -func=/tmp/coverage.out | awk '$1=="total:"{print $NF}' | tr -d '%')
+          [ -n "$pct" ] || { echo "could not read a total out of the profile"; exit 1; }
+          echo "statement coverage ${pct}% (floor ${FLOOR}%)"
+          awk -v p="$pct" -v f="$FLOOR" 'BEGIN{exit !(p+0 >= f+0)}' || {
+            echo "coverage fell below the floor"; exit 1; }
 
       - name: README test count matches what go test lists
         run: |

@@ -115,6 +115,8 @@ go test -v -race ./...
 
 37 tests covering: at-par bonds, discount bonds, premium bonds, zero-coupon bonds, every validation bound and the sentence it returns, the relationship invariants (YTM < coupon on premium, Macaulay > Modified), and the demo route's limiter: per-caller isolation, slots returning as they age out, a spoofed `X-Forwarded-For` from an untrusted peer failing to buy a fresh budget, a forwarded address getting its own bucket from both loopback and the docker bridge, which is what the deployed proxy actually presents and what kept every HTTPS visitor in one bucket until it was measured, idle keys being swept so the window map stays bounded, and the demo page: that the root serves HTML, that it names every request and response field the handler binds so a rename on either side cannot break the form silently, and that serving it does not spend the limiter's budget.
 
+Statement coverage is 84.0% overall, gated at an 83% floor in CI. `internal/api` is at 94.7% and `internal/bond` at 85.3%; the total is pulled down by `cmd/server`, 30 lines that read `PORT`, build a gin router, call `api.Register` and serve. That stays uncovered and counted rather than excluded to flatter the number, since testing it would assert gin's behaviour rather than this code's. The floor is the claim; the percentages are what they were on 2026-12-01 and move with any commit.
+
 ## Deploy
 
 See [infra/README.md](infra/README.md) for the full Terraform + EC2 deploy runbook.
