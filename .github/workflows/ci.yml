@@ -57,7 +57,11 @@ jobs:
       # to flatter the number.
       - name: Statement coverage holds above the floor
         run: |
-          FLOOR=83
+          # 89.5 measured 2026-12-02 after the bond math's eleven error returns
+          # got tests. Go has no branch coverage, so statements are the whole
+          # signal here and the refusals were the entire gap: the happy paths
+          # sat above 85% while not one error return had executed.
+          FLOOR=89
           [ -s /tmp/coverage.out ] || { echo "no coverage profile; did -coverprofile run?"; exit 1; }
           pct=$(go tool cover -func=/tmp/coverage.out | awk '$1=="total:"{print $NF}' | tr -d '%')
           [ -n "$pct" ] || { echo "could not read a total out of the profile"; exit 1; }
