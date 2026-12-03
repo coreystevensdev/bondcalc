@@ -1,7 +1,7 @@
 # bondcalc
 
 ![CI](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml/badge.svg)
-![37 tests](https://img.shields.io/badge/tests-37-brightgreen)
+![42 tests](https://img.shields.io/badge/tests-42-brightgreen)
 
 REST API that computes fixed-income metrics for any bond: yield to maturity via Newton-Raphson, Macaulay and modified duration, and current yield. Written in Go, running on a single EC2 instance behind Caddy. [Try it](https://bondcalc.coreystevens.dev/): the page posts to the same `POST /api/v1/demo/calculate` the curl below does, with no token, capped at 30 requests a minute per caller. `/api/v1/calculate` is the same math behind a bearer token, for a client that has one.
 
@@ -113,7 +113,7 @@ Response:
 go test -v -race ./...
 ```
 
-37 tests covering: at-par bonds, discount bonds, premium bonds, zero-coupon bonds, every validation bound and the sentence it returns, the relationship invariants (YTM < coupon on premium, Macaulay > Modified), and the demo route's limiter: per-caller isolation, slots returning as they age out, a spoofed `X-Forwarded-For` from an untrusted peer failing to buy a fresh budget, a forwarded address getting its own bucket from both loopback and the docker bridge, which is what the deployed proxy actually presents and what kept every HTTPS visitor in one bucket until it was measured, idle keys being swept so the window map stays bounded, and the demo page: that the root serves HTML, that it names every request and response field the handler binds so a rename on either side cannot break the form silently, and that serving it does not spend the limiter's budget.
+42 tests covering: at-par bonds, discount bonds, premium bonds, zero-coupon bonds, every validation bound and the sentence it returns, every refusal in the solver (an unreachable price exhausting the iteration budget, and a zero-coupon bond priced near the top of float64 diverging to NaN inside the loop), the relationship invariants (YTM < coupon on premium, Macaulay > Modified), and the demo route's limiter: per-caller isolation, slots returning as they age out, a spoofed `X-Forwarded-For` from an untrusted peer failing to buy a fresh budget, a forwarded address getting its own bucket from both loopback and the docker bridge, which is what the deployed proxy actually presents and what kept every HTTPS visitor in one bucket until it was measured, idle keys being swept so the window map stays bounded, and the demo page: that the root serves HTML, that it names every request and response field the handler binds so a rename on either side cannot break the form silently, and that serving it does not spend the limiter's budget.
 
 Statement coverage is 84.0% overall, gated at an 83% floor in CI. `internal/api` is at 94.7% and `internal/bond` at 85.3%; the total is pulled down by `cmd/server`, 30 lines that read `PORT`, build a gin router, call `api.Register` and serve. That stays uncovered and counted rather than excluded to flatter the number, since testing it would assert gin's behaviour rather than this code's. The floor is the claim; the percentages are what they were on 2026-12-01 and move with any commit.
 
