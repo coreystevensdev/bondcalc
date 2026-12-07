@@ -7,6 +7,15 @@ REST API that computes fixed-income metrics for any bond: yield to maturity via 
 
 Deploy via Terraform to EC2 (see `infra/`). No ALB and no NAT Gateway: Caddy terminates TLS on the instance itself and reverse-proxies to the Go binary on loopback, so HTTPS costs nothing beyond the instance already running. Spin up locally with `docker compose up`.
 
+## Engineering at a glance
+
+- Go REST API for yield to maturity, current yield and duration.
+- Newton-Raphson solver with a 200-iteration cap and explicit non-convergence errors.
+- Pure computation with no database or external runtime dependencies.
+- JWT-protected API, rate-limited demo and Terraform/EC2 deployment behind Caddy TLS.
+
+[Architecture](#architecture) · [Testing](#running-tests) · [Known limitations](#known-limitations)
+
 ## Problem
 
 Bond pricing math is deceptively subtle: YTM has no closed-form solution for most payment schedules, and duration calculations require discounting each cash flow at the solved yield. Finance teams often rely on Excel's YIELD and DURATION functions without understanding the numerical method underneath.
