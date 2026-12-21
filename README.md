@@ -1,98 +1,51 @@
-# bondcalc
+# BondCalc
 
-![CI](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml/badge.svg)
+[![CI](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml/badge.svg)](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml)
 ![42 tests](https://img.shields.io/badge/tests-42-brightgreen)
 
-bondcalc is a Go REST API for calculating bond yield to maturity, current yield, Macaulay duration and modified duration. It uses a Newton-Raphson solver with a 200-iteration limit and returns an explicit error if the calculation fails to converge.
+BondCalc is a Go REST API for fixed-rate bond yield and duration calculations. It implements Newton-Raphson yield-to-maturity (YTM) solving, current yield, Macaulay duration and modified duration without a database or external calculation service.
 
-[Live demo](https://bondcalc.coreystevens.dev/)
+**[Live demo](https://bondcalc.coreystevens.dev/)** · [Engineering reference](README-engineering-reference.md) · [Deployment runbook](infra/README.md)
 
-## Features
+## Highlights
 
-- Fixed-income calculations for coupon-date settlement.
-- Pure computation without a database or external service calls.
-- JWT-protected calculation endpoint and public demo limited to 30 requests per minute per caller.
-- Docker deployment on AWS EC2 with Caddy TLS termination.
+- Newton-Raphson solver with a 200-iteration cap and explicit numerical-failure errors.
+- One yield solve and one cash-flow pass for all metrics.
+- Shared calculation handler for an HS256 JWT-protected endpoint and a public demo limited to 30 requests per minute per caller.
+- Multi-stage Docker build, automated AWS EC2 deployment via GitHub Actions OIDC, ECR and SSM, and Caddy TLS termination.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[Client] --> B["Caddy, ports 80 and 443\nterminates TLS on the instance"]
-    B --> C["Go binary, container publishes 8080 on loopback\ndistroless; 8080 also closed at the security group"]
-    C --> D["POST /api/v1/demo/calculate\nno token, 30 req/min per caller"]
-    C --> E["POST /api/v1/calculate\nJWT middleware (HS256)"]
-    D & E --> F["Newton-Raphson YTM\n200-iteration cap"]
-    D & E --> G["Duration\nweighted avg discounted cash flows"]
-    F & G --> H["{current_yield, yield_to_maturity,\nmacaulay_duration_years, modified_duration_years}"]
+    A[Client] --> B[Caddy TLS]
+    B --> C[Go / Gin service]
+    C --> D[Public demo + rate limiter]
+    C --> E[Authenticated API + JWT]
+    D --> F[Bond calculation]
+    E --> F
+    F --> G[Newton-Raphson YTM]
+    G --> H[Discounted cash-flow duration]
+    H --> I[JSON result]
 ```
 
-Caddy forwards HTTPS requests to the Go service on loopback port 8080. The container binding and security group restrict external access to that port. Gin trusts the configured loopback and Docker bridge proxy ranges for client IP handling.
+The production deployment is designed to expose only Caddy on ports 80 and 443, with the application bound to loopback. See the engineering reference for trusted proxy handling and deployment constraints.
 
-## Tech Stack
+**Stack:** Go (1.27 CI/build; module requires 1.26), Gin 1.12, JWT v5, Docker, Terraform, AWS EC2, ECR, SSM and Caddy.
 
-| Layer | Technology |
-| --- | --- |
-| Language | Go |
-| HTTP | Gin |
-| Authentication | golang-jwt/jwt v5, HS256 |
-| Build | Multi-stage Docker, distroless runtime |
-| Infrastructure | AWS EC2, ECR, SSM, Caddy |
-| Provisioning | Terraform, GitHub Actions OIDC |
-
-## Getting Started
+## Quickstart
 
 ```bash
-cp .env.example .env
-# set JWT_SECRET in .env, 32 characters or more
-
-set -a; source .env; set +a   # nothing in the Go code reads .env
-go mod tidy
-go run ./cmd/server
+docker compose up --build
 ```
 
-Or `docker compose up`, which reads `.env` itself and defaults `JWT_SECRET` to a
-development value so the demo endpoint works with no setup at all.
-
-Example claims for a locally signed HS256 test JWT (use a development secret only):
-
-```json
-{
-  "sub": "test",
-  "exp": 9999999999
-}
-```
-
-Against the live instance, no token needed:
+Open [localhost:8080](http://localhost:8080/). Local Compose supplies a development-only JWT secret. For native execution, see the engineering reference.
 
 ```bash
-curl -X POST https://bondcalc.coreystevens.dev/api/v1/demo/calculate \
-  -H "Content-Type: application/json" \
-  -d '{
-    "face_value": 1000,
-    "annual_coupon_rate": 0.05,
-    "coupons_per_year": 2,
-    "periods_remaining": 20,
-    "price": 950
-  }'
+curl -X POST http://localhost:8080/api/v1/demo/calculate \
+  -H 'Content-Type: application/json' \
+  -d '{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":2,"periods_remaining":20,"price":950}'
 ```
-
-The authenticated route takes the same body. Sign a token with your `JWT_SECRET`, then:
-
-```bash
-curl -X POST http://localhost:8080/api/v1/calculate \
-  -H "Authorization: Bearer <your-token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "face_value": 1000,
-    "annual_coupon_rate": 0.05,
-    "coupons_per_year": 2,
-    "periods_remaining": 20,
-    "price": 950
-  }'
-```
-
-Response:
 
 ```json
 {
@@ -104,41 +57,41 @@ Response:
 }
 ```
 
-## Running Tests
+Yield values are annualized decimals; duration is in years.
+
+| Route | Purpose |
+| --- | --- |
+| `POST /api/v1/demo/calculate` | Public calculation, rate limited |
+| `POST /api/v1/calculate` | Same calculation with a valid HS256 bearer token |
+| `GET /health` | Liveness |
+| `GET /` | Demo page |
+
+Invalid requests return HTTP 400; calculation errors return HTTP 422.
+
+## Testing
 
 ```bash
-go test -v -race ./...
+go test -v -race -coverprofile=/tmp/coverage.out ./...
+go tool cover -func=/tmp/coverage.out
 ```
 
-The repository reports 42 tests covering premium, discount, par and zero-coupon bonds, input validation, solver non-convergence, rate limiting, trusted proxy handling and the demo page.
+42 tests covering: par, premium, discount and zero-coupon bonds, validation, non-convergence, duration invariants, authentication, rate limiting, proxy handling and demo-page contracts.
 
-| Coverage | December 1, 2026 |
+| Statement coverage (December 11, 2026) | Result |
 | --- | ---: |
-| Overall statement coverage | 84.0% |
+| Overall | 89.4% |
 | API package | 94.7% |
-| Bond package | 85.3% |
+| Bond package | 97.3% |
 
-CI enforces an overall statement coverage floor of 83%.
+CI enforces an 89% overall statement-coverage floor, module verification, formatting, vet, race-enabled tests, README test-count consistency and a Docker health smoke test.
 
-## Deploy
+## Scope and limitations
 
-See [infra/README.md](infra/README.md) for the full Terraform + EC2 deploy runbook.
+- Fixed-rate bonds settled on coupon dates only; accrued interest, clean/dirty price and day-count conventions are out of scope.
+- Negative yields can converge; extreme inputs or the exact zero-yield case may fail. The solver does not guarantee convergence for every valid input.
+- Demo throttling is process-local; the authenticated route is not rate-limited. The API has no upper bound on coupon periods.
+- The documented deployment uses a single instance without redundancy.
 
-Required GitHub secrets: `AWS_ROLE_ARN`, `ECR_API_REPO`, `EC2_INSTANCE_ID`, `PRODUCTION_URL`. The JWT signing secret lives in SSM Parameter Store, not in a GitHub secret; the instance reads it directly at container start.
+See the [engineering reference](README-engineering-reference.md) for numerical methods, API examples, security considerations and deployment evidence.
 
-## Known limitations
-
-- Settlement must fall on a coupon date. Accrued interest, clean and dirty prices, and day-count conventions are outside scope.
-- Extreme premium prices may cause the solver to return a non-convergence error. Negative yields are supported.
-- HS256 uses a shared signing secret.
-- Demo rate limits are process-local; the authenticated route is not rate-limited.
-- The single EC2 instance has no redundancy or automatic recovery.
-- Certificate renewal is not monitored.
-
-## Documentation
-
-[Detailed engineering reference](README-engineering-reference.md)
-
-## License
-
-MIT
+[MIT License](LICENSE)
