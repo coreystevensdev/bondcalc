@@ -109,6 +109,8 @@ Response:
 }
 ```
 
+Yields are annualized decimals and durations are in years. An invalid request gets HTTP 400, and a price the solver cannot reach gets HTTP 422.
+
 ## Running Tests
 
 ```bash
@@ -117,7 +119,7 @@ go test -v -race ./...
 
 42 tests covering: at-par bonds, discount bonds, premium bonds, zero-coupon bonds, every validation bound and the sentence it returns, every refusal in the solver (an unreachable price exhausting the iteration budget, and a zero-coupon bond priced near the top of float64 diverging to NaN inside the loop), the relationship invariants (YTM < coupon on premium, Macaulay > Modified), and the demo route's limiter: per-caller isolation, slots returning as they age out, a spoofed `X-Forwarded-For` from an untrusted peer failing to buy a fresh budget, a forwarded address getting its own bucket from both loopback and the docker bridge, which is what the deployed proxy actually presents and what kept every HTTPS visitor in one bucket until it was measured, idle keys being swept so the window map stays bounded, and the demo page: that the root serves HTML, that it names every request and response field the handler binds so a rename on either side cannot break the form silently, and that serving it does not spend the limiter's budget.
 
-On the December 11, 2026 PR CI run, overall statement coverage was 89.4%, with `internal/api` at 94.7% and `internal/bond` at 97.3%. CI enforces an 89% overall floor. The server entry point remains included in the total despite being uncovered. These are statement-coverage figures, not branch coverage or proof of correctness.
+On the December 11, 2026 PR CI run, overall statement coverage was 89.4%, with `internal/api` at 94.7% and `internal/bond` at 97.3%. CI enforces an 89% overall floor. The server entry point remains included in the total despite being uncovered. These are statement-coverage figures, not branch coverage or proof of correctness. CI also verifies the modules, checks formatting, runs `go vet`, compares the README's test count with `go test -list` and smoke-tests the built Docker image.
 
 ## Deploy
 
@@ -127,7 +129,7 @@ Required GitHub secrets: `AWS_ROLE_ARN`, `ECR_API_REPO`, `EC2_INSTANCE_ID`, `PRO
 
 ## Known Limitations
 
-- The YTM solver can fail at extreme inputs. A 5% 10-year bond priced at 100,000 against a face of 1,000 returns `ErrDidNotConverge` rather than a wrong number. Some deep-discount cases converge, including the documented price 1 and 0.01 examples, but pathological discounts may also fail. Negative yields can converge; they are not guaranteed for every input. The closed-form present-value expression divides by the periodic yield, so the exact zero-yield limit is not explicitly handled.
+- The YTM solver can fail at extreme inputs. A 5% 10-year bond priced at 100,000 against a face of 1,000 returns `ErrDidNotConverge`. Priced at 20,000, the same bond converges on a root below -100% a period, so the service answers 200 with a yield of -372% and a negative modified duration. The true yield is -26.4%, and nothing rejects a root in that range. Some deep-discount cases converge, including the documented price 1 and 0.01 examples, but pathological discounts may also fail. Negative yields can converge; they are not guaranteed for every input. The closed-form present-value expression divides by the periodic yield, so the exact zero-yield limit is not explicitly handled.
 - The API takes `periods_remaining` as a whole number of coupon periods and has no concept of a settlement date, so it can only price a bond standing exactly on a coupon date. There is no accrued interest, no clean-versus-dirty price, and no day-count convention: `30/360` and actual/actual appear nowhere in the code. A bond bought between coupons needs all three, so this is a scope limit rather than a rounding one.
 - JWT uses a shared HS256 secret. The middleware restricts the signing algorithm and checks token validity, but does not require an expiration, issuer or audience claim. Token issuance and lifecycle management are outside scope.
 - Rate limiting covers the demo route only, and the window lives in process: a second replica would let one caller spend the limit twice over, and a restart forgets every window. The authenticated route has no rate limiter. The API sets no upper bound on periods remaining, so duration computation scales with the supplied period count.
