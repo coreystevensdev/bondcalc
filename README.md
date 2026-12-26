@@ -25,14 +25,18 @@ BondCalc does the math on a server, so its own page or another program can ask f
 ## Architecture
 
 ```mermaid
-flowchart LR
-    B["Browser or<br/>another program"] --> C["Caddy<br/>handles HTTPS"]
+---
+config:
+  flowchart:
+    wrappingWidth: 280
+---
+flowchart TB
+    B["Browser or another program"] --> C["Caddy handles HTTPS"]
     C --> D["Demo route, open<br/>30 requests a minute each"]
     C --> E["Main route<br/>needs a signed token"]
-    D --> S["Solve for the<br/>yearly return"]
+    D --> S["Solve for the yearly return, then<br/>how much the price moves with rates"]
     E --> S
-    S --> R["Measure how much the<br/>price moves with rates"]
-    R --> J["JSON answer"]
+    S --> J["JSON answer"]
 ```
 
 Both routes run the same calculation. There is no database, because everything needed is in the request.
