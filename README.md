@@ -3,43 +3,60 @@
 [![CI](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml/badge.svg)](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml)
 ![42 tests](https://img.shields.io/badge/tests-42-brightgreen)
 
-BondCalc is a Go REST API for fixed-rate bond yield and duration calculations. It implements Newton-Raphson yield-to-maturity (YTM) solving, current yield, Macaulay duration and modified duration without a database or external calculation service.
+Enter a bond's price and terms, and BondCalc works out the yearly return you would earn by holding it to the end, and how much its price would move if interest rates changed.
 
-**[Live demo](https://bondcalc.coreystevens.dev/)** · [Engineering reference](README-engineering-reference.md) · [Deployment runbook](infra/README.md)
+**[Try the live demo](https://bondcalc.coreystevens.dev/)**
 
-## Highlights
+Built with Go, Gin, Docker, Terraform, AWS EC2 and Caddy.
 
-- Newton-Raphson solver with a 200-iteration cap and explicit numerical-failure errors.
-- One yield solve and one cash-flow pass for all metrics.
-- Shared calculation handler for an HS256 JWT-protected endpoint and a public demo limited to 30 requests per minute per caller.
-- Multi-stage Docker build, automated AWS EC2 deployment via GitHub Actions OIDC, ECR and SSM, and Caddy TLS termination.
+![BondCalc's page. The bond's terms are on the left: $1,000 face value, 5% coupon, $950 price, two payments a year and 20 payments left. The result on the right is a 5.6617% yield to maturity.](docs/demo.png)
+
+> [!NOTE]
+> The bond in the picture costs $950, pays $25 twice a year for ten years, then pays back $1,000. That works out to 5.66% a year, the way bond yields are usually quoted. If interest rates rose by one point, its price would fall by a little over 7%.
+
+## Problem
+
+A bond pays fixed amounts on fixed dates, but its price keeps changing. To compare two bonds you need the yearly return each one gives if you hold it to the end. For most bonds no formula gives that number directly. A spreadsheet can find it, but other programs can't easily ask a spreadsheet.
+
+## Solution
+
+BondCalc does the math on a server, so its own page or another program can ask for it and get the answer back as data. It guesses the return, works out the price that guess would give, then corrects the guess until the two prices match. If the guesses never settle, it returns an error.
 
 ## Architecture
 
 ```mermaid
-flowchart TD
-    A[Client] --> B[Caddy TLS]
-    B --> C[Go / Gin service]
-    C --> D[Public demo + rate limiter]
-    C --> E[Authenticated API + JWT]
-    D --> F[Bond calculation]
-    E --> F
-    F --> G[Newton-Raphson YTM]
-    G --> H[Discounted cash-flow duration]
-    H --> I[JSON result]
+flowchart LR
+    B["Browser or<br/>another program"] --> C["Caddy<br/>handles HTTPS"]
+    C --> D["Demo route, open<br/>30 requests a minute each"]
+    C --> E["Main route<br/>needs a signed token"]
+    D --> S["Solve for the<br/>yearly return"]
+    E --> S
+    S --> R["Measure how much the<br/>price moves with rates"]
+    R --> J["JSON answer"]
 ```
 
-The production deployment is designed to expose only Caddy on ports 80 and 443, with the application bound to loopback. See the engineering reference for trusted proxy handling and deployment constraints.
+Both routes run the same calculation. There is no database, because everything needed is in the request.
 
-**Stack:** Go (1.27 CI/build; module requires 1.26), Gin 1.12, JWT v5, Docker, Terraform, AWS EC2, ECR, SSM and Caddy.
+## Tech stack
 
-## Quickstart
+| Layer | Technology | Why |
+| --- | --- | --- |
+| Service | Go and Gin | Compiles to a single program, so the container needs no shell or package manager |
+| Math | Newton-Raphson, written by hand | Each guess is corrected by how far off the last one was. It stops after 200 tries instead of looping forever |
+| Access | Signed tokens (JWT) | A caller can be checked without storing any users |
+| HTTPS | Caddy | Gets and renews certificates on the same server, so there is no load balancer to pay for |
+| Hosting | AWS EC2 and Terraform | The setup is written as code, so it can be read and reviewed. The live server was later resized by hand |
+| Deploys | GitHub Actions with OIDC | Each deploy gets short-lived AWS access, so no AWS keys are stored in GitHub |
+
+## Getting started
 
 ```bash
-docker compose up --build
+git clone https://github.com/coreystevensdev/bondcalc.git
+cd bondcalc
+docker compose up --build   # then open http://localhost:8080
 ```
 
-Open [localhost:8080](http://localhost:8080/). Local Compose supplies a development-only JWT secret. For native execution, see the engineering reference.
+Or ask for the same bond from a terminal:
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/demo/calculate \
@@ -47,51 +64,32 @@ curl -X POST http://localhost:8080/api/v1/demo/calculate \
   -d '{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":2,"periods_remaining":20,"price":950}'
 ```
 
-```json
-{
-  "current_yield": 0.052632,
-  "yield_to_maturity": 0.056617,
-  "macaulay_duration_years": 7.9273,
-  "modified_duration_years": 7.709,
-  "coupon_payment": 25
-}
-```
-
-Yield values are annualized decimals; duration is in years.
-
-| Route | Purpose |
+| Route | What it does |
 | --- | --- |
-| `POST /api/v1/demo/calculate` | Public calculation, rate limited |
-| `POST /api/v1/calculate` | Same calculation with a valid HS256 bearer token |
-| `GET /health` | Liveness |
-| `GET /` | Demo page |
-
-Invalid requests return HTTP 400; calculation errors return HTTP 422.
+| `POST /api/v1/demo/calculate` | The calculation, open to anyone |
+| `POST /api/v1/calculate` | The same calculation, for a caller with a signed token. BondCalc doesn't hand out tokens |
+| `GET /health` | Says whether the service is up |
 
 ## Testing
 
-```bash
-go test -v -race -coverprofile=/tmp/coverage.out ./...
-go tool cover -func=/tmp/coverage.out
-```
+42 tests covering: bonds priced above, below and at face value, bad input, prices it can't solve, tokens, the request limit and the demo page.
 
-42 tests covering: par, premium, discount and zero-coupon bonds, validation, non-convergence, duration invariants, authentication, rate limiting, proxy handling and demo-page contracts.
+CI runs them with Go's race detector and requires at least 89% statement coverage.
 
-| Statement coverage (December 11, 2026) | Result |
-| --- | ---: |
-| Overall | 89.4% |
-| API package | 94.7% |
-| Bond package | 97.3% |
+## Known limitations
 
-CI enforces an 89% overall statement-coverage floor, module verification, formatting, vet, race-enabled tests, README test-count consistency and a Docker health smoke test.
+- It only handles a bond bought on a payment date. Between dates, a buyer also owes accrued interest, which BondCalc leaves out.
+- Extreme prices go wrong. For a 5% ten-year bond with a $1,000 face value, a price of $100,000 returns an error, and $20,000 returns an impossible yield of -372%.
+- The request limit covers only the demo route and is counted inside one process. The main route has no limit.
+- One server runs this and five other demos, so if it goes down, BondCalc does too.
 
-## Scope and limitations
+[The full list](README-engineering-reference.md#known-limitations) also covers tokens and certificate renewal.
 
-- Fixed-rate bonds settled on coupon dates only; accrued interest, clean/dirty price and day-count conventions are out of scope.
-- Negative yields can converge; extreme inputs or the exact zero-yield case may fail. The solver does not guarantee convergence for every valid input.
-- Demo throttling is process-local; the authenticated route is not rate-limited. The API has no upper bound on coupon periods.
-- The documented deployment uses a single instance without redundancy.
+## Documentation
 
-See the [engineering reference](README-engineering-reference.md) for numerical methods, API examples, security considerations and deployment evidence.
+- [Engineering reference](README-engineering-reference.md): the math, routes and network setup
+- [Deployment guide](infra/README.md): building the server with Terraform
 
-[MIT License](LICENSE)
+## License
+
+[MIT](LICENSE)
