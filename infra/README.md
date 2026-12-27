@@ -2,7 +2,7 @@
 
 AWS deployment using Terraform. Single EC2 instance running the container directly, no ALB, no NAT Gateway, no database.
 
-Terraform declares a `t3.micro` (`terraform/ec2.tf`). The instance actually serving this is a `t3.small` sharing the box with five other demos behind the same Caddy, so the config and the running instance disagree on size. Reconcile that before relying on a `terraform apply` here.
+The instance is a `t3.small`, and it runs five other demos behind the same Caddy. Read the plan before a `terraform apply` here, because changing the instance type stops all six.
 
 ## Prerequisites
 

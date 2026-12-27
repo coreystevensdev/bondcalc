@@ -8,7 +8,7 @@ import (
 
 // Generous enough to poke at from a README, small enough that a scripted caller
 // gets nowhere. The endpoint costs CPU only, so the ceiling is about keeping one
-// t3.micro responsive rather than about spend.
+// t3.small responsive rather than about spend.
 const (
 	DemoRateLimit  = 30
 	DemoRateWindow = time.Minute

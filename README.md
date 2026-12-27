@@ -1,7 +1,7 @@
 # BondCalc
 
 [![CI](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml/badge.svg)](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml)
-![45 tests](https://img.shields.io/badge/tests-45-brightgreen)
+![48 tests](https://img.shields.io/badge/tests-48-brightgreen)
 
 Enter a bond's price and terms, and BondCalc works out the yearly return you would earn by holding it to the end, and how much its price would move if interest rates changed.
 
@@ -49,7 +49,7 @@ Both routes run the same calculation. There is no database, because everything n
 | Math | Newton-Raphson, written by hand | Each guess is corrected by how far off the last one was. It stops after 50 tries instead of looping forever |
 | Access | Signed tokens (JWT) | A caller can be checked without storing any users |
 | HTTPS | Caddy | Gets and renews certificates on the same server, so there is no load balancer to pay for |
-| Hosting | AWS EC2 and Terraform | The setup is written as code, so it can be read and reviewed. The live server was later resized by hand |
+| Hosting | AWS EC2 and Terraform | The setup is written as code, so it can be read and reviewed |
 | Deploys | GitHub Actions with OIDC | Each deploy gets short-lived AWS access, so no AWS keys are stored in GitHub |
 
 ## Getting started
@@ -76,7 +76,7 @@ curl -X POST http://localhost:8080/api/v1/demo/calculate \
 
 ## Testing
 
-45 tests covering: bonds priced above, below and at face value, yields that have to add back up to the price, bad input, figures too large to report, tokens, the request limit and the demo page.
+48 tests covering: bonds priced above, below and at face value, yields that have to add back up to the price, bad input, figures too large to report, tokens, the request limit, stalled or oversized requests and the demo page.
 
 CI runs them with Go's race detector and requires at least 89% statement coverage.
 
