@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -88,14 +89,14 @@ func TestCalculateNonConvergentInput422(t *testing.T) {
 	r := setupRouter()
 	tok := makeToken(t)
 
-	// Binding-valid, but the price is so far past any plausible present value
-	// for this near-zero coupon that Newton-Raphson never converges.
+	// Inside every bound, but at a price this close to zero the yield is too
+	// large for a float64.
 	body := map[string]any{
 		"face_value":         1000.0,
-		"annual_coupon_rate": 0.001,
-		"coupons_per_year":   1,
-		"periods_remaining":  5,
-		"price":              100000.0,
+		"annual_coupon_rate": 0.05,
+		"coupons_per_year":   2,
+		"periods_remaining":  20,
+		"price":              1e-320,
 	}
 	b, _ := json.Marshal(body)
 
@@ -107,6 +108,31 @@ func TestCalculateNonConvergentInput422(t *testing.T) {
 
 	if w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422, got %d body=%s", w.Code, w.Body.String())
+	}
+}
+
+// Gin sends the 200 before it encodes the body, so a NaN or an infinity in the
+// result reaches the caller as a success with nothing in it.
+func TestExtremePricesNeverGetAnEmptyAnswer(t *testing.T) {
+	r := setupRouter()
+	tok := makeToken(t)
+
+	for _, periods := range []int{1, 20, 1200} {
+		for exp := -320; exp <= 308; exp += 4 {
+			body := fmt.Sprintf(`{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":12,"periods_remaining":%d,"price":1e%d}`, periods, exp)
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodPost, "/api/v1/calculate", strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+tok)
+			req.Header.Set("Content-Type", "application/json")
+			r.ServeHTTP(w, req)
+
+			if w.Code != http.StatusOK && w.Code != http.StatusUnprocessableEntity {
+				t.Errorf("price 1e%d over %d periods: unexpected status %d", exp, periods, w.Code)
+			}
+			if !json.Valid(w.Body.Bytes()) {
+				t.Errorf("price 1e%d over %d periods: status %d with body %q", exp, periods, w.Code, w.Body.String())
+			}
+		}
 	}
 }
 
@@ -158,7 +184,9 @@ func TestBadInputSaysWhichBoundAndWhy(t *testing.T) {
 		{"zero face value", `{"face_value":0,"annual_coupon_rate":0.05,"coupons_per_year":2,"periods_remaining":20,"price":950}`,
 			"Face value has to be greater than 0."},
 		{"no periods left", `{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":2,"periods_remaining":0,"price":950}`,
-			"Periods remaining has to be at least 1."},
+			"Periods remaining has to be between 1 and 1200."},
+		{"more than a century of monthly coupons", `{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":12,"periods_remaining":1201,"price":950}`,
+			"Periods remaining has to be between 1 and 1200."},
 		{"price is not a number", `{"face_value":1000,"annual_coupon_rate":0.05,"coupons_per_year":2,"periods_remaining":20,"price":"abc"}`,
 			"Every field needs to be a number."},
 	}
