@@ -10,12 +10,9 @@ import (
 // ErrInvalidInput is returned when caller-supplied values violate domain constraints.
 var ErrInvalidInput = errors.New("invalid bond parameters")
 
-// ErrDidNotConverge is returned when the Newton-Raphson YTM solver exhausts
-// its iteration budget without finding a stable root.
+// ErrDidNotConverge is returned when the yield solver runs out of iterations or
+// a figure overflows.
 var ErrDidNotConverge = errors.New("yield to maturity solver did not converge")
-
-// below this, a Newton step divides by a near-zero derivative and blows up toward Inf
-const derivativeEpsilon = 1e-12
 
 type Bond struct {
 	// FaceValue is the par value paid at maturity (e.g. 1000.00).
@@ -65,106 +62,78 @@ func (b Bond) CurrentYield() (float64, error) {
 	return (b.FaceValue * b.AnnualCouponRate) / b.Price, nil
 }
 
-// YieldToMaturity solves for the periodic yield r such that the present value
-// of all future cash flows equals the current price, by Newton-Raphson against
-// the 200-iteration cap below. The count is not instrumented, so there is no
-// measured typical-case figure to quote.
-func (b Bond) YieldToMaturity() (float64, error) {
+// solve finds the periodic yield r at which the discounted cash flows add up to
+// the price. Newton-Raphson steps x = ln(1+r) against the log of the price, where
+// the slope is minus the duration. Stepping r itself could land below -100%,
+// where the price formula has roots that aren't yields.
+//
+// It returns x rather than r because near -100% a float64 can't hold r and still
+// give 1+r back. The duration, in periods, is already known by then.
+func (b Bond) solve() (x, periods float64, err error) {
 	if err := b.validate(); err != nil {
+		return 0, 0, err
+	}
+
+	// Start where the face value alone is worth the price. Coupons only add to
+	// that, so the answer is never lower, and from below no step overshoots it.
+	x = math.Log(b.FaceValue/b.Price) / float64(b.PeriodsRemaining)
+	for range 50 {
+		pv, duration := b.discounted(x)
+		miss := math.Log(pv / b.Price)
+		if math.Abs(miss) < 1e-12 {
+			return x, duration, nil
+		}
+		x += miss / duration
+	}
+	// Only an overflow gets here, since NaN is never below the tolerance.
+	return 0, 0, ErrDidNotConverge
+}
+
+func (b Bond) YieldToMaturity() (float64, error) {
+	x, _, err := b.solve()
+	if err != nil {
 		return 0, err
 	}
+	return b.annualYield(x), nil
+}
 
-	coupon := b.couponPerPeriod()
-	n := float64(b.PeriodsRemaining)
+func (b Bond) annualYield(x float64) float64 {
+	return math.Expm1(x) * float64(b.CouponsPerYear)
+}
 
-	// Initial guess: current yield / periods per year.
-	r := (b.AnnualCouponRate / float64(b.CouponsPerYear))
-	if r == 0 {
-		r = 0.01
-	}
-
-	converged := false
-	for i := 0; i < 200; i++ {
-		discount := math.Pow(1+r, n)
-		pv := coupon*(1-1/discount)/r + b.FaceValue/discount
-		// dPV/dr
-		dpv := -coupon*(1-1/discount)/(r*r) +
-			coupon*n/(r*discount*(1+r)) +
-			-b.FaceValue*n/(discount*(1+r))
-
-		if math.Abs(dpv) < derivativeEpsilon {
-			return 0, ErrDidNotConverge
+// discounted returns the present value of the cash flows at a periodic yield of
+// e^x - 1, and their duration in periods.
+func (b Bond) discounted(x float64) (pv, duration float64) {
+	for t := 1; t <= b.PeriodsRemaining; t++ {
+		cf := b.couponPerPeriod()
+		if t == b.PeriodsRemaining {
+			cf += b.FaceValue
 		}
-
-		delta := (pv - b.Price) / dpv
-		r -= delta
-		if math.IsNaN(r) || math.IsInf(r, 0) {
-			return 0, ErrDidNotConverge
-		}
-		if math.Abs(delta) < 1e-10 {
-			converged = true
-			break
-		}
+		v := cf * math.Exp(-x*float64(t))
+		pv += v
+		duration += float64(t) * v
 	}
-
-	if !converged {
-		return 0, ErrDidNotConverge
-	}
-
-	return r * float64(b.CouponsPerYear), nil
+	return pv, duration / pv
 }
 
 // MacaulayDuration returns the weighted average time (in years) to receive
 // the bond's cash flows, discounted at the yield to maturity.
 func (b Bond) MacaulayDuration() (float64, error) {
-	ytm, err := b.YieldToMaturity()
+	_, periods, err := b.solve()
 	if err != nil {
 		return 0, err
 	}
-	return b.macaulayAt(ytm)
-}
-
-// macaulayAt takes the yield rather than solving for it, so a caller that
-// already has one does not pay for Newton-Raphson again.
-func (b Bond) macaulayAt(ytm float64) (float64, error) {
-	coupon := b.couponPerPeriod()
-	periodicYield := ytm / float64(b.CouponsPerYear)
-	n := b.PeriodsRemaining
-
-	var numerator, denominator float64
-	for t := 1; t <= n; t++ {
-		cf := coupon
-		if t == n {
-			cf += b.FaceValue
-		}
-		pv := cf / math.Pow(1+periodicYield, float64(t))
-		timeInYears := float64(t) / float64(b.CouponsPerYear)
-		numerator += timeInYears * pv
-		denominator += pv
-	}
-
-	if denominator == 0 {
-		return 0, ErrInvalidInput
-	}
-	return numerator / denominator, nil
+	return periods / float64(b.CouponsPerYear), nil
 }
 
 // ModifiedDuration is Macaulay duration divided by (1 + periodic yield).
 // It approximates the percentage price change for a 1% change in yield.
 func (b Bond) ModifiedDuration() (float64, error) {
-	ytm, err := b.YieldToMaturity()
+	x, periods, err := b.solve()
 	if err != nil {
 		return 0, err
 	}
-	mac, err := b.macaulayAt(ytm)
-	if err != nil {
-		return 0, err
-	}
-	return b.modifiedFrom(mac, ytm), nil
-}
-
-func (b Bond) modifiedFrom(macaulay, ytm float64) float64 {
-	return macaulay / (1 + ytm/float64(b.CouponsPerYear))
+	return periods / float64(b.CouponsPerYear) * math.Exp(-x), nil
 }
 
 func Calculate(b Bond) (Result, error) {
@@ -172,25 +141,27 @@ func Calculate(b Bond) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	// One solve and one pass over the cash flows for all four figures. Going
-	// through the exported methods solves the yield four times and walks the
-	// flows twice, since each one re-derives what the last already had.
-	ytm, err := b.YieldToMaturity()
+	// One solve for all three figures that need the yield. Going through the
+	// exported methods would solve it again for each.
+	x, periods, err := b.solve()
 	if err != nil {
 		return Result{}, err
 	}
-	mac, err := b.macaulayAt(ytm)
-	if err != nil {
-		return Result{}, err
-	}
-	mod := b.modifiedFrom(mac, ytm)
-	return Result{
+	mac := periods / float64(b.CouponsPerYear)
+	res := Result{
 		CurrentYield:     round(cy, 6),
-		YieldToMaturity:  round(ytm, 6),
+		YieldToMaturity:  round(b.annualYield(x), 6),
 		MacaulayDuration: round(mac, 4),
-		ModifiedDuration: round(mod, 4),
+		ModifiedDuration: round(mac*math.Exp(-x), 4),
 		CouponPayment:    round(b.couponPerPeriod(), 4),
-	}, nil
+	}
+	// JSON has no infinity, so one would reach the caller as an empty answer.
+	for _, v := range []float64{res.CurrentYield, res.YieldToMaturity, res.ModifiedDuration, res.CouponPayment} {
+		if math.IsInf(v, 0) {
+			return Result{}, ErrDidNotConverge
+		}
+	}
+	return res, nil
 }
 
 func round(v float64, places int) float64 {

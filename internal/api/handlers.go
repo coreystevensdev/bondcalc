@@ -15,7 +15,7 @@ type CalculateRequest struct {
 	FaceValue        float64 `json:"face_value"         binding:"gt=0"`
 	AnnualCouponRate float64 `json:"annual_coupon_rate" binding:"min=0,max=1"`
 	CouponsPerYear   int     `json:"coupons_per_year"   binding:"min=1,max=12"`
-	PeriodsRemaining int     `json:"periods_remaining"  binding:"min=1"`
+	PeriodsRemaining int     `json:"periods_remaining"  binding:"min=1,max=1200"`
 	Price            float64 `json:"price"              binding:"gt=0"`
 }
 
@@ -26,7 +26,7 @@ var fieldBounds = map[string]string{
 	"FaceValue":        "Face value has to be greater than 0.",
 	"AnnualCouponRate": "Annual coupon rate has to be between 0 and 100 percent.",
 	"CouponsPerYear":   "Coupons per year has to be between 1 and 12.",
-	"PeriodsRemaining": "Periods remaining has to be at least 1.",
+	"PeriodsRemaining": "Periods remaining has to be between 1 and 1200.",
 	"Price":            "Price has to be greater than 0.",
 }
 
