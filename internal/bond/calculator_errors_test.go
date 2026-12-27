@@ -2,7 +2,6 @@ package bond
 
 import (
 	"errors"
-	"math"
 	"testing"
 )
 
@@ -69,17 +68,16 @@ func TestAnInvalidBondYieldsAZeroResultNotAPartialOne(t *testing.T) {
 	}
 }
 
-// A price the cash flows cannot reach: the solver walks away from any root and
-// exhausts its budget rather than reporting a yield nobody can earn.
-var unreachablePrices = map[string]Bond{
-	"price far below any discount": {FaceValue: 1000, AnnualCouponRate: 0.05, CouponsPerYear: 2, PeriodsRemaining: 20, Price: 1e-12},
-	"price far above par":          {FaceValue: 1000, AnnualCouponRate: 0.05, CouponsPerYear: 2, PeriodsRemaining: 20, Price: 1e300},
-	"face value dwarfing price":    {FaceValue: 1e300, AnnualCouponRate: 0.05, CouponsPerYear: 2, PeriodsRemaining: 40, Price: 1},
-	"long dated high coupon":       {FaceValue: 1000, AnnualCouponRate: 0.99, CouponsPerYear: 12, PeriodsRemaining: 1200, Price: 1e-6},
+// Every positive price has a yield, but these are too large for a float64. The
+// solver refuses rather than report wherever it had got to.
+var overflowingYields = map[string]Bond{
+	"price next to zero":      {FaceValue: 1000, AnnualCouponRate: 0.05, CouponsPerYear: 2, PeriodsRemaining: 20, Price: 1e-320},
+	"face value dwarfs price": {FaceValue: 1e300, AnnualCouponRate: 0.05, CouponsPerYear: 2, PeriodsRemaining: 40, Price: 1e-300},
+	"one payment, no coupon":  {FaceValue: 1e200, AnnualCouponRate: 0, CouponsPerYear: 1, PeriodsRemaining: 1, Price: 1e-200},
 }
 
 func TestANonConvergentSolveRefusesRatherThanGuessing(t *testing.T) {
-	for name, b := range unreachablePrices {
+	for name, b := range overflowingYields {
 		t.Run(name, func(t *testing.T) {
 			ytm, err := b.YieldToMaturity()
 			if !errors.Is(err, ErrDidNotConverge) {
@@ -103,51 +101,17 @@ func TestANonConvergentSolveRefusesRatherThanGuessing(t *testing.T) {
 	}
 }
 
-func TestMacaulayRefusesAYieldThatDiscountsEveryFlowToNothing(t *testing.T) {
+func TestAFigureTooLargeToReportIsRefused(t *testing.T) {
 	b := valid()
+	// The yield itself fits in a float64. Rounding it to six places doesn't.
+	b.Price = 1e-302
 
-	// An infinite yield drives every present value to zero, so the weighted
-	// average has no denominator. Returning 0 would read as a bond whose cash
-	// flows arrive immediately.
-	got, err := b.macaulayAt(math.Inf(1))
+	got, err := Calculate(b)
 
-	if !errors.Is(err, ErrInvalidInput) {
-		t.Fatalf("want ErrInvalidInput, got %v", err)
-	}
-	if got != 0 {
-		t.Errorf("want 0 alongside the error, got %v", got)
-	}
-}
-
-func TestASolveThatDivergesToNaNStopsImmediately(t *testing.T) {
-	// A zero-coupon bond two thousand periods out, priced near the top of
-	// float64. The Newton step overshoots, (1+r) goes negative, and raising it
-	// to the 2000th power overflows, so the next step is NaN. Found by
-	// searching the input space rather than reasoned at: 468 of 5,760
-	// combinations reach this exit.
-	b := Bond{FaceValue: 1, AnnualCouponRate: 0, CouponsPerYear: 1, PeriodsRemaining: 2000, Price: 4.4942328371557893e307}
-
-	ytm, err := b.YieldToMaturity()
-
-	// Bailing inside the loop rather than running out the remaining iterations
-	// on arithmetic that cannot recover: every subsequent step on a NaN is
-	// also NaN, so the budget would be spent to reach the same answer.
 	if !errors.Is(err, ErrDidNotConverge) {
-		t.Fatalf("want ErrDidNotConverge, got %v", err)
+		t.Errorf("want ErrDidNotConverge, got %v", err)
 	}
-	if ytm != 0 {
-		t.Errorf("want 0 alongside the error, got %v", ytm)
-	}
-	if math.IsNaN(ytm) {
-		t.Error("a NaN must not reach the caller as a yield")
+	if got != (Result{}) {
+		t.Errorf("want the zero Result alongside the error, got %+v", got)
 	}
 }
-
-// Not covered, and deliberately: ModifiedDuration and Calculate each re-check
-// the error from macaulayAt after YieldToMaturity already succeeded. A search
-// over 5,760 input combinations found no bond where the solve converges and
-// macaulayAt then fails, because the only way its denominator reaches zero is
-// an infinite yield and the loop refuses a non-finite r before returning one.
-// The passthroughs stay: they are what keeps Calculate honest if macaulayAt's
-// contract ever widens, and a financial figure derived from a failed
-// intermediate is worse than no figure.

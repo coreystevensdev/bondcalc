@@ -1,7 +1,7 @@
 # BondCalc
 
 [![CI](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml/badge.svg)](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml)
-![42 tests](https://img.shields.io/badge/tests-42-brightgreen)
+![45 tests](https://img.shields.io/badge/tests-45-brightgreen)
 
 Enter a bond's price and terms, and BondCalc works out the yearly return you would earn by holding it to the end, and how much its price would move if interest rates changed.
 
@@ -46,7 +46,7 @@ Both routes run the same calculation. There is no database, because everything n
 | Layer | Technology | Why |
 | --- | --- | --- |
 | Service | Go and Gin | Compiles to a single program, so the container needs no shell or package manager |
-| Math | Newton-Raphson, written by hand | Each guess is corrected by how far off the last one was. It stops after 200 tries instead of looping forever |
+| Math | Newton-Raphson, written by hand | Each guess is corrected by how far off the last one was. It stops after 50 tries instead of looping forever |
 | Access | Signed tokens (JWT) | A caller can be checked without storing any users |
 | HTTPS | Caddy | Gets and renews certificates on the same server, so there is no load balancer to pay for |
 | Hosting | AWS EC2 and Terraform | The setup is written as code, so it can be read and reviewed. The live server was later resized by hand |
@@ -76,14 +76,14 @@ curl -X POST http://localhost:8080/api/v1/demo/calculate \
 
 ## Testing
 
-42 tests covering: bonds priced above, below and at face value, bad input, prices it can't solve, tokens, the request limit and the demo page.
+45 tests covering: bonds priced above, below and at face value, yields that have to add back up to the price, bad input, figures too large to report, tokens, the request limit and the demo page.
 
 CI runs them with Go's race detector and requires at least 89% statement coverage.
 
 ## Known limitations
 
 - It only handles a bond bought on a payment date. Between dates, a buyer also owes accrued interest, which BondCalc leaves out.
-- Extreme prices go wrong. For a 5% ten-year bond with a $1,000 face value, a price of $100,000 returns an error, and $20,000 returns an impossible yield of -372%.
+- A bond can have at most 1,200 payments left, which is 100 years of monthly ones.
 - The request limit covers only the demo route and is counted inside one process. The main route has no limit.
 - One server runs this and five other demos, so if it goes down, BondCalc does too.
 
