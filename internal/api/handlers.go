@@ -50,6 +50,11 @@ func bindMessage(err error) string {
 func Calculate(c *gin.Context) {
 	var req CalculateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "That request is too large."})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": bindMessage(err)})
 		return
 	}

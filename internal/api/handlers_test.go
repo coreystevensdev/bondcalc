@@ -220,3 +220,19 @@ func TestBadInputSaysWhichBoundAndWhy(t *testing.T) {
 		})
 	}
 }
+
+func TestCalculate_SaysWhenTheRequestIsTooLarge(t *testing.T) {
+	body := `{"face_value": 1000` + strings.Repeat(" ", 2000) + `}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/demo/calculate", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	http.MaxBytesHandler(setupRouter(), 1000).ServeHTTP(w, req)
+
+	if w.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("status = %d, want 413", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "That request is too large.") {
+		t.Errorf("body = %s", w.Body.String())
+	}
+}

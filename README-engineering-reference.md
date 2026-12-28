@@ -1,7 +1,7 @@
 # Detailed engineering reference
 
 ![CI](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml/badge.svg)
-![48 tests](https://img.shields.io/badge/tests-48-brightgreen)
+![49 tests](https://img.shields.io/badge/tests-49-brightgreen)
 
 REST API for fixed-rate bonds with whole coupon periods: yield to maturity via Newton-Raphson, Macaulay and modified duration, and current yield. Written in Go, running on a single EC2 instance behind Caddy. [Try it](https://bondcalc.coreystevens.dev/): the page posts to the same `POST /api/v1/demo/calculate` the curl below does, with no token, capped at 30 requests a minute per caller. `/api/v1/calculate` is the same math behind a bearer token, for a client that has one.
 
@@ -109,7 +109,7 @@ Response:
 }
 ```
 
-Yields are annualized decimals and durations are in years. An invalid request gets HTTP 400, and a bond with figures too large for a float64 gets HTTP 422.
+Yields are annualized decimals and durations are in years. An invalid request gets HTTP 400, one over 64 KB gets HTTP 413, and a bond with figures too large for a float64 gets HTTP 422.
 
 ## Running Tests
 
@@ -117,7 +117,7 @@ Yields are annualized decimals and durations are in years. An invalid request ge
 go test -v -race ./...
 ```
 
-48 tests covering: at-par bonds, discount bonds, premium bonds, zero-coupon bonds, every validation bound and the sentence it returns, yields that discount back to the price across 420 bonds, prices far from face value checked against known yields, durations at a yield next to -100%, every refusal in the solver (yields too large for a float64, or too large once rounded), a readable answer for prices from 1e-320 to 1e308, the relationship invariants (YTM < coupon on premium, Macaulay > Modified), and the demo route's limiter: per-caller isolation, slots returning as they age out, a spoofed `X-Forwarded-For` from an untrusted peer failing to buy a fresh budget, a forwarded address getting its own bucket from both loopback and the docker bridge, which is what the deployed proxy actually presents and what kept every HTTPS visitor in one bucket until it was measured, idle keys being swept so the window map stays bounded, and the demo page: that the root serves HTML, that it names every request and response field the handler binds so a rename on either side cannot break the form silently, and that serving it does not spend the limiter's budget. The last three cover the server itself: a body is read to 64 KB and no further, a request that stalls gets dropped, and an idle connection stays open longer than the two minutes Caddy keeps one for.
+49 tests covering: at-par bonds, discount bonds, premium bonds, zero-coupon bonds, every validation bound and the sentence it returns, yields that discount back to the price across 420 bonds, prices far from face value checked against known yields, durations at a yield next to -100%, every refusal in the solver (yields too large for a float64, or too large once rounded), a readable answer for prices from 1e-320 to 1e308, the relationship invariants (YTM < coupon on premium, Macaulay > Modified), and the demo route's limiter: per-caller isolation, slots returning as they age out, a spoofed `X-Forwarded-For` from an untrusted peer failing to buy a fresh budget, a forwarded address getting its own bucket from both loopback and the docker bridge, which is what the deployed proxy actually presents and what kept every HTTPS visitor in one bucket until it was measured, idle keys being swept so the window map stays bounded, and the demo page: that the root serves HTML, that it names every request and response field the handler binds so a rename on either side cannot break the form silently, and that serving it does not spend the limiter's budget. The last three cover the server itself: a body is read to 64 KB and no further, a request that stalls gets dropped, and an idle connection stays open longer than the two minutes Caddy keeps one for.
 
 On the December 11, 2026 PR CI run, overall statement coverage was 89.4%, with `internal/api` at 94.7% and `internal/bond` at 97.3%. CI enforces an 89% overall floor. The server entry point remains included in the total despite being uncovered. These are statement-coverage figures, not branch coverage or proof of correctness. CI also verifies the modules, checks formatting, runs `go vet`, compares the README's test count with `go test -list` and smoke-tests the built Docker image.
 
