@@ -1,8 +1,10 @@
 package api_test
 
 import (
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -28,6 +30,27 @@ func TestIndexServesHTML(t *testing.T) {
 		if !strings.Contains(strings.ToLower(body), strings.ToLower(want)) {
 			t.Errorf("body missing %q", want)
 		}
+	}
+
+	image := regexp.MustCompile(`<meta property="og:image" content="https://bondcalc\.coreystevens\.dev(/[^"]+)">`).FindStringSubmatch(body)
+	if image == nil {
+		t.Fatal("a shared link has no picture without an absolute og:image")
+	}
+	w = httptest.NewRecorder()
+	req, _ = http.NewRequest(http.MethodGet, image[1], nil)
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", image[1], w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "image/png" {
+		t.Errorf("Content-Type = %q, want image/png", ct)
+	}
+	size, err := png.DecodeConfig(w.Body)
+	if err != nil {
+		t.Fatalf("decode preview: %v", err)
+	}
+	if size.Width != 1200 || size.Height != 630 {
+		t.Errorf("preview is %dx%d, want 1200x630", size.Width, size.Height)
 	}
 }
 
