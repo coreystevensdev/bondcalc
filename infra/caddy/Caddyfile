@@ -15,7 +15,17 @@
 # puts every proxied request in one rate-limit bucket.
 #
 # No ACME email, so Let's Encrypt cannot send expiry warnings. Caddy renews on
-# its own; adding `email you@example.com` in a global block turns them on.
+# its own; adding `email you@example.com` in the global block below turns them on.
+
+{
+	servers {
+		timeouts {
+			# Caddy before 2.11.6 waits forever for an upload that stalls. This caps
+			# the whole upload, not the answer, so streamed replies can run longer.
+			read_body 1m
+		}
+	}
+}
 
 # Applied to every site block below. Five of these hosts served no security
 # headers at all, which undercut the posture these repos' own READMEs describe.
