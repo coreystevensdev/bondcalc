@@ -1,7 +1,7 @@
 # BondCalc
 
 [![CI](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml/badge.svg)](https://github.com/coreystevensdev/bondcalc/actions/workflows/ci.yml)
-![48 tests](https://img.shields.io/badge/tests-48-brightgreen)
+![49 tests](https://img.shields.io/badge/tests-49-brightgreen)
 
 Enter a bond's price and terms, and BondCalc works out the yearly return you would earn by holding it to the end, and how much its price would move if interest rates changed.
 
@@ -76,7 +76,7 @@ curl -X POST http://localhost:8080/api/v1/demo/calculate \
 
 ## Testing
 
-48 tests covering: bonds priced above, below and at face value, yields that have to add back up to the price, bad input, figures too large to report, tokens, the request limit, stalled or oversized requests and the demo page.
+49 tests covering: bonds priced above, below and at face value, yields that have to add back up to the price, bad input, figures too large to report, tokens, the request limit, stalled or oversized requests and the demo page.
 
 CI runs them with Go's race detector and requires at least 89% statement coverage.
 
